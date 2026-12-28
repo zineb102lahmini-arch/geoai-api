@@ -1,10 +1,5 @@
-import base64
-import io
 from typing import Optional
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import rasterio
 from fastapi import FastAPI, File, Form, UploadFile
@@ -30,13 +25,16 @@ async def analyze_raster(
     with rasterio.MemoryFile(raw) as memfile:
         with memfile.open() as src:
             count = src.count
-            r_idx = min(max(red_band, 1), count)
-            g_idx = min(max(green_band, 1), count)
-            n_idx = min(max(nir_band, 1), count)
+            if not all(1 <= b <= count for b in (red_band, green_band, nir_band)):
+                return {
+                    "filename": file.filename,
+                    "bands_count": count,
+                    "error": f"Image fiha {count} bands. NDVI/NDWI ma yt7sbouch: band mtlouba ma kaynach (khass NIR).",
+                }
 
-            red = src.read(r_idx).astype("float32")
-            green = src.read(g_idx).astype("float32")
-            nir = src.read(n_idx).astype("float32")
+            red = src.read(red_band).astype("float32")
+            green = src.read(green_band).astype("float32")
+            nir = src.read(nir_band).astype("float32")
 
             nodata = src.nodata
             valid = np.ones_like(red, dtype=bool)
@@ -63,17 +61,6 @@ async def analyze_raster(
                 mask = valid if nodata is None else (valid & (arr != nodata))
                 signature[f"band_{b}"] = float(np.nanmean(arr[mask])) if np.any(mask) else None
 
-            fig, ax = plt.subplots(figsize=(6, 3))
-            ndvi_vals = ndvi[np.isfinite(ndvi)]
-            if ndvi_vals.size > 0:
-                ax.hist(ndvi_vals, bins=30)
-            ax.set_title("NDVI Histogram")
-            buf = io.BytesIO()
-            fig.tight_layout()
-            fig.savefig(buf, format="png")
-            plt.close(fig)
-            hist_b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-
             def stats(arr):
                 v = arr[np.isfinite(arr)]
                 if v.size == 0:
@@ -92,5 +79,4 @@ async def analyze_raster(
                 "area_hectares": area_ha,
                 "area_note": area_note,
                 "spectral_signature": signature,
-                "histogram_png_base64": hist_b64,
             }
