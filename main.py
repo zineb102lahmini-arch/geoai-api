@@ -45,15 +45,20 @@ async def analyze_raster(
             ndvi = np.where(valid, (nir - red) / (nir + red + eps), np.nan)
             ndwi = np.where(valid, (green - nir) / (green + nir + eps), np.nan)
 
-            area_note = None
-            area_ha = None
+            px_area = None
             if pixel_area_m2 is not None:
-                area_ha = float(np.sum(valid) * pixel_area_m2 / 10000.0)
+                px_area = pixel_area_m2
             elif src.crs is not None and src.crs.is_projected and src.crs.linear_units == "metre":
                 px_area = abs(src.transform.a * src.transform.e)
-                area_ha = float(np.sum(valid) * px_area / 10000.0)
-            else:
-                area_note = "CRS machi metri; sift pixel_area_m2 bach n7sbo superficie b l-hectare."
+
+            water = valid & (ndwi >= 0)
+            vegetation = valid & (ndvi >= 0.3) & ~water
+            other = valid & ~water & ~vegetation
+
+            def surface(mask):
+                pixels = int(np.sum(mask))
+                km2 = None if px_area is None else round(float(pixels * px_area / 1000000.0), 4)
+                return {"pixels": pixels, "km2": km2}
 
             signature = {}
             for b in range(1, count + 1):
@@ -76,7 +81,14 @@ async def analyze_raster(
                 "bands_count": count,
                 "ndvi_stats": stats(ndvi),
                 "ndwi_stats": stats(ndwi),
-                "area_hectares": area_ha,
-                "area_note": area_note,
+                "pixel_area_m2": px_area,
+                "surfaces": {
+                    "total": surface(valid),
+                    "water": surface(water),
+                    "vegetation": surface(vegetation),
+                    "other": surface(other),
+                },
+                "area_note": None if px_area is not None else "CRS machi metri; sift pixel_area_m2.",
                 "spectral_signature": signature,
             }
+    
