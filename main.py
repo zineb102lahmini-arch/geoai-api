@@ -91,4 +91,3 @@ async def analyze_raster(
                 "area_note": None if px_area is not None else "CRS machi metri; sift pixel_area_m2.",
                 "spectral_signature": signature,
             }
-    
